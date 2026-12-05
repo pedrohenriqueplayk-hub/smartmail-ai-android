@@ -54,20 +54,29 @@ jobs:
         with:
           gradle-version: '8.9'
           
+      - name: Restaurar chave Android
+        uses: actions/cache@v4
+        with:
+          path: ~/.config/.android/debug.keystore
+          key: smartmail-ai-debug-keystore-v1
+
       - name: Gerar SHA-1
         run: |
           mkdir -p "$HOME/.config/.android"
-          keytool -genkeypair -v \
-            -keystore "$HOME/.config/.android/debug.keystore" \
-            -storepass android \
-            -alias AndroidDebugKey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
 
-          gradle -p extracted/SmartMailAI-Android signingReport
+          if [ ! -f "$HOME/.config/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.config/.android/debug.keystore" \
+              -storepass android \
+              -alias AndroidDebugKey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          gradle -p extracted/SmartMailAI-Android signingReport       
           
       - name: Compilar APK
         run: gradle -p extracted/SmartMailAI-Android assembleDebug
