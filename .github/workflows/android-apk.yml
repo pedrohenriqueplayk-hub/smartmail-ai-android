@@ -1,3 +1,4 @@
+
 name: Gerar APK SmartMail AI
 
 on:
@@ -11,76 +12,414 @@ jobs:
 
     steps:
       - name: Baixar projeto
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Configurar Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v4
-        
+      - name: Configurar Android
+        uses: android-actions/setup-android@v3
+
       - name: Extrair projeto
         run: |
-          mkdir extracted
+          mkdir -p extracted
           unzip -q SmartMailAI-Android-Projeto.zip -d extracted
           test -f extracted/SmartMailAI-Android/settings.gradle.kts
-          find extracted/SmartMailAI-Android/app/src -type f
-      - name: Mostrar código principal
+
+      - name: Instalar código completo do SmartMail AI
         run: |
-          echo "===== MANIFEST ====="
-          cat extracted/SmartMailAI-Android/app/src/main/AndroidManifest.xml
-          echo "===== GRADLE ====="
-          cat extracted/SmartMailAI-Android/app/build.gradle.kts
-          cat extracted/SmartMailAI-Android/app/src/main/java/com/smartmailai/app/MainActivity.kt
-          
-      - name: Corrigir compatibilidade Java e Kotlin
-        run: |
-          sed -i '/android {/a\    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }' extracted/SmartMailAI-Android/app/build.gradle.kts
-          sed -i '/android {/a\    kotlinOptions {\n        jvmTarget = "17"\n    }' extracted/SmartMailAI-Android/app/build.gradle.kts
-      - name: Instalar Android SDK
+          APP="extracted/SmartMailAI-Android/app"
+          mkdir -p "$APP/src/main/java/com/smartmailai/app"
+
+          cat > "$APP/build.gradle.kts" <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+
+          android {
+              namespace = "com.smartmailai.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.smartmailai.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 2
+                  versionName = "0.2.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+              implementation("androidx.activity:activity-compose:1.10.0")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+              implementation("com.google.android.gms:play-services-auth:22.0.0")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+              debugImplementation("androidx.compose.ui:ui-tooling")
+          }
+          EOF
+
+          cat > "$APP/src/main/AndroidManifest.xml" <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="false"
+                  android:label="SmartMail AI"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > "$APP/src/main/java/com/smartmailai/app/MainActivity.kt" <<'EOF'
+          package com.smartmailai.app
+
+          import android.content.Intent
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.result.IntentSenderRequest
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import com.google.android.gms.auth.api.identity.Identity
+          import com.google.android.gms.auth.api.identity.AuthorizationRequest
+          import com.google.android.gms.common.api.Scope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          data class EmailItem(
+              val sender: String,
+              val subject: String,
+              val snippet: String
+          )
+
+          class MainActivity : ComponentActivity() {
+
+              private val gmailScope =
+                  "https://www.googleapis.com/auth/gmail.readonly"
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  setContent {
+                      MaterialTheme {
+                          SmartMailScreen()
+                      }
+                  }
+              }
+
+              @Composable
+              private fun SmartMailScreen() {
+                  var status by remember {
+                      mutableStateOf("Gmail ainda não conectado")
+                  }
+                  var emails by remember {
+                      mutableStateOf<List<EmailItem>>(emptyList())
+                  }
+                  var loading by remember { mutableStateOf(false) }
+                  val scope = rememberCoroutineScope()
+
+                  val launcher = rememberLauncherForActivityResult(
+                      ActivityResultContracts.StartIntentSenderForResult()
+                  ) { result ->
+                      if (result.resultCode == RESULT_OK) {
+                          try {
+                              val authResult = Identity
+                                  .getAuthorizationClient(this)
+                                  .getAuthorizationResultFromIntent(result.data)
+
+                              val token = authResult.accessToken
+
+                              if (!token.isNullOrBlank()) {
+                                  status = "Gmail conectado"
+                                  loading = true
+                                  scope.launch {
+                                      try {
+                                          emails = withContext(Dispatchers.IO) {
+                                              loadEmails(token)
+                                          }
+                                          status = "Conectado — ${emails.size} mensagens carregadas"
+                                      } catch (e: Exception) {
+                                          status = "Erro ao carregar e-mails: ${e.message}"
+                                      } finally {
+                                          loading = false
+                                      }
+                                  }
+                              } else {
+                                  status = "Não foi possível obter autorização."
+                              }
+                          } catch (e: Exception) {
+                              status = "Falha na autorização: ${e.message}"
+                          }
+                      } else {
+                          status = "Conexão cancelada."
+                      }
+                  }
+
+                  fun connectGmail() {
+                      loading = true
+                      status = "Solicitando autorização do Google..."
+
+                      val request = AuthorizationRequest.builder()
+                          .setRequestedScopes(listOf(Scope(gmailScope)))
+                          .build()
+
+                      Identity.getAuthorizationClient(this)
+                          .authorize(request)
+                          .addOnSuccessListener { result ->
+                              loading = false
+                              if (result.hasResolution()) {
+                                  try {
+                                      val pendingIntent = result.pendingIntent
+                                      if (pendingIntent != null) {
+                                          launcher.launch(
+                                              IntentSenderRequest.Builder(
+                                                  pendingIntent.intentSender
+                                              ).build()
+                                          )
+                                      } else {
+                                          status = "Autorização não disponível."
+                                      }
+                                  } catch (e: Exception) {
+                                      status = "Erro: ${e.message}"
+                                  }
+                              } else {
+                                  val token = result.accessToken
+                                  if (!token.isNullOrBlank()) {
+                                      status = "Gmail conectado"
+                                      loading = true
+                                      scope.launch {
+                                          try {
+                                              emails = withContext(Dispatchers.IO) {
+                                                  loadEmails(token)
+                                              }
+                                              status = "Conectado — ${emails.size} mensagens carregadas"
+                                          } catch (e: Exception) {
+                                              status = "Erro ao carregar: ${e.message}"
+                                          } finally {
+                                              loading = false
+                                          }
+                                      }
+                                  } else {
+                                      status = "O Google não forneceu autorização."
+                                  }
+                              }
+                          }
+                          .addOnFailureListener { error ->
+                              loading = false
+                              status = "Falha na conexão: ${error.message}"
+                          }
+                  }
+
+                  Column(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(20.dp)
+                  ) {
+                      Text(
+                          "SmartMail AI",
+                          style = MaterialTheme.typography.headlineMedium
+                      )
+
+                      Spacer(Modifier.height(8.dp))
+
+                      Text("Seu assistente inteligente de e-mails")
+
+                      Spacer(Modifier.height(20.dp))
+
+                      Button(
+                          onClick = { connectGmail() },
+                          enabled = !loading,
+                          modifier = Modifier.fillMaxWidth()
+                      ) {
+                          Text("Conectar Gmail")
+                      }
+
+                      Spacer(Modifier.height(12.dp))
+
+                      if (loading) {
+                          CircularProgressIndicator()
+                          Spacer(Modifier.height(8.dp))
+                      }
+
+                      Text(status)
+
+                      Spacer(Modifier.height(20.dp))
+
+                      Text(
+                          "Caixa de entrada",
+                          style = MaterialTheme.typography.titleLarge
+                      )
+
+                      Spacer(Modifier.height(8.dp))
+
+                      if (emails.isEmpty()) {
+                          Text("Conecte sua conta para visualizar suas mensagens.")
+                      } else {
+                          LazyColumn {
+                              items(emails) { email ->
+                                  Card(
+                                      modifier = Modifier
+                                          .fillMaxWidth()
+                                          .padding(vertical = 5.dp)
+                                  ) {
+                                      Column(Modifier.padding(14.dp)) {
+                                          Text(
+                                              email.subject,
+                                              style = MaterialTheme.typography.titleMedium
+                                          )
+                                          Text(
+                                              "De: ${email.sender}",
+                                              style = MaterialTheme.typography.bodySmall
+                                          )
+                                          Spacer(Modifier.height(5.dp))
+                                          Text(email.snippet)
+                                      }
+                                  }
+                              }
+                          }
+                      }
+
+                      Spacer(Modifier.height(12.dp))
+
+                      Text(
+                          "Privacidade: o aplicativo solicita apenas leitura dos e-mails. " +
+                          "Não envia, apaga ou altera mensagens."
+                      )
+                  }
+              }
+
+              private fun loadEmails(token: String): List<EmailItem> {
+                  val listUrl = URL(
+                      "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10"
+                  )
+
+                  val listConnection = listUrl.openConnection() as HttpURLConnection
+                  listConnection.setRequestProperty(
+                      "Authorization",
+                      "Bearer $token"
+                  )
+                  listConnection.connectTimeout = 15000
+                  listConnection.readTimeout = 15000
+
+                  val listText = listConnection.inputStream
+                      .bufferedReader()
+                      .use { it.readText() }
+                  listConnection.disconnect()
+
+                  val messages = JSONObject(listText)
+                      .optJSONArray("messages")
+                      ?: return emptyList()
+
+                  val result = mutableListOf<EmailItem>()
+
+                  for (i in 0 until messages.length()) {
+                      val id = messages.getJSONObject(i).getString("id")
+                      val detailUrl = URL(
+                          "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id?format=metadata&metadataHeaders=From&metadataHeaders=Subject"
+                      )
+
+                      val connection = detailUrl.openConnection() as HttpURLConnection
+                      connection.setRequestProperty(
+                          "Authorization",
+                          "Bearer $token"
+                      )
+                      connection.connectTimeout = 15000
+                      connection.readTimeout = 15000
+
+                      val detailText = connection.inputStream
+                          .bufferedReader()
+                          .use { it.readText() }
+                      connection.disconnect()
+
+                      val message = JSONObject(detailText)
+                      val headers = message
+                          .optJSONObject("payload")
+                          ?.optJSONArray("headers")
+
+                      var sender = "Remetente não informado"
+                      var subject = "(Sem assunto)"
+
+                      if (headers != null) {
+                          for (j in 0 until headers.length()) {
+                              val header = headers.getJSONObject(j)
+                              when (header.optString("name").lowercase()) {
+                                  "from" -> sender = header.optString("value")
+                                  "subject" -> subject = header.optString("value")
+                              }
+                          }
+                      }
+
+                      result.add(
+                          EmailItem(
+                              sender = sender,
+                              subject = subject,
+                              snippet = message.optString("snippet")
+                          )
+                      )
+                  }
+
+                  return result
+              }
+          }
+          EOF
+
+      - name: Configurar Android SDK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
           yes | sdkmanager --licenses
+
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-          
-      - name: Restaurar chave Android
-        uses: actions/cache@v4
-        with:
-          path: ~/.config/.android/debug.keystore
-          key: smartmail-ai-debug-keystore-v1
 
-      - name: Gerar SHA-1
-        run: |
-          mkdir -p "$HOME/.config/.android"
-          if [ ! -f "$HOME/.config/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.config/.android/debug.keystore" \
-              -storepass android \
-              -alias AndroidDebugKey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          gradle -p extracted/SmartMailAI-Android signingReport       
-      - name: Salvar chave Android
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.config/.android/debug.keystore
-          key: smartmail-ai-debug-keystore-v1
-          
       - name: Compilar APK
         run: gradle -p extracted/SmartMailAI-Android assembleDebug
 
       - name: Disponibilizar APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: SmartMailAI-APK
           path: extracted/SmartMailAI-Android/app/build/outputs/apk/debug/*.apk
