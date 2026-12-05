@@ -1,52 +1,55 @@
 
-name: Build SmartMail AI APK
+name: Gerar APK SmartMail AI
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
-  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compile Android APK
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
 
-      - name: Set up Gradle 8.9
+      - name: Extrair projeto Android
+        run: |
+          mkdir -p extracted
+          unzip -q SmartMailAI-Android-Projeto.zip -d extracted
+          test -f extracted/SmartMailAI-Android/settings.gradle.kts
+          test -f extracted/SmartMailAI-Android/app/src/main/AndroidManifest.xml
+
+      - name: Instalar plataformas Android
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Install Android SDK packages
+      - name: Gerar APK
         run: |
-          sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          gradle --no-daemon -p extracted/SmartMailAI-Android clean assembleDebug
 
-      - name: Build APK
-        run: gradle --no-daemon clean :app:assembleDebug
-
-      - name: Upload APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: SmartMailAI-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: SmartMailAI-APK
+          path: extracted/SmartMailAI-Android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
