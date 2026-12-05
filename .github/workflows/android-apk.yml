@@ -32,6 +32,10 @@ jobs:
 
       - name: Mostrar código principal
         run: |
+          echo "===== MANIFEST ====="
+          cat extracted/SmartMailAI-Android/app/src/main/AndroidManifest.xml
+          echo "===== GRADLE ====="
+          cat extracted/SmartMailAI-Android/app/build.gradle.kts
           cat extracted/SmartMailAI-Android/app/src/main/java/com/smartmailai/app/MainActivity.kt
           
       - name: Corrigir compatibilidade Java e Kotlin
