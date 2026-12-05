@@ -29,6 +29,10 @@ jobs:
           unzip -q SmartMailAI-Android-Projeto.zip -d extracted
           test -f extracted/SmartMailAI-Android/settings.gradle.kts
           find extracted/SmartMailAI-Android/app/src -type f
+
+      - name: Mostrar código principal
+        run: |
+          cat extracted/SmartMailAI-Android/app/src/main/java/com/smartmailai/app/MainActivity.kt
           
       - name: Corrigir compatibilidade Java e Kotlin
         run: |
