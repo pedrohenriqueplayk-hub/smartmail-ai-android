@@ -29,10 +29,10 @@ jobs:
           unzip -q SmartMailAI-Android-Projeto.zip -d extracted
           test -f extracted/SmartMailAI-Android/settings.gradle.kts
 
-      - name: Configurar Java e Kotlin para 17
+      - name: Corrigir Java e Kotlin
         run: |
-          sed -i '/android {/a\    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }' extracted/SmartMailAI-Android/app/build.gradle.kts
-          sed -i '/android {/a\    kotlinOptions {\n        jvmTarget = "17"\n    }' extracted/SmartMailAI-Android/app/build.gradle.kts
+          sed -i 's/sourceCompatibility JavaVersion.VERSION_17/sourceCompatibility = JavaVersion.VERSION_17/' extracted/SmartMailAI-Android/app/build.gradle.kts
+          sed -i 's/targetCompatibility JavaVersion.VERSION_17/targetCompatibility = JavaVersion.VERSION_17/' extracted/SmartMailAI-Android/app/build.gradle.kts
 
       - name: Instalar Android SDK
         run: |
