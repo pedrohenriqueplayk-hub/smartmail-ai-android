@@ -26,7 +26,17 @@ jobs:
           mkdir extracted
           unzip -q SmartMailAI-Android-Projeto.zip -d extracted
           test -f extracted/SmartMailAI-Android/settings.gradle.kts
-
+      - name: Corrigir compatibilidade Java e Kotlin
+        run: |
+          cat >> extracted/SmartMailAI-Android/app/build.gradle.kts <<'EOF'
+          tasks.withType<JavaCompile>().configureEach {
+              sourceCompatibility = "17"
+              targetCompatibility = "17"
+          }
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              kotlinOptions.jvmTarget = "17"
+          }
+          EOF
       - name: Instalar Android SDK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
