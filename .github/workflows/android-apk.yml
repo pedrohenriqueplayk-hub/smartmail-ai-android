@@ -28,7 +28,7 @@ jobs:
           mkdir extracted
           unzip -q SmartMailAI-Android-Projeto.zip -d extracted
           test -f extracted/SmartMailAI-Android/settings.gradle.kts
-          find extracted/SmartMailAI-Android -maxdepth 4 -type f
+          find extracted/SmartMailAI-Android/app/src -type f
           
       - name: Corrigir compatibilidade Java e Kotlin
         run: |
